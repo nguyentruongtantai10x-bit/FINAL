@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GAM106.Api/GAM106.Api.csproj" />
+  </Folder>
+</Solution>

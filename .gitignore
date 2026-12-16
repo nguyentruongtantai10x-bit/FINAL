@@ -1,0 +1,35 @@
+## .NET build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Bb]uild/
+[Ll]og/
+*.log
+
+## IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userprefs
+
+## Local secrets and generated files
+appsettings.Development.json
+appsettings.*.local.json
+*.pfx
+*.publishsettings
+
+## Exam artifacts / junk (must not be pushed)
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.db
+*.sqlite
+*.zip
+*.bak
+WeatherForecast.cs

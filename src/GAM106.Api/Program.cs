@@ -150,6 +150,30 @@ app.UseStatusCodePages(async context =>
     await context.HttpContext.Response.WriteAsJsonAsync(new { message });
 });
 
+// Swagger UI đi kèm chỉ chấp nhận openapi 3.0.0-3.0.3, trong khi serializer xuất 3.0.4.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/swagger") &&
+        context.Request.Path.Value?.EndsWith(".json", StringComparison.OrdinalIgnoreCase) == true)
+    {
+        var original = context.Response.Body;
+        using var buffer = new MemoryStream();
+        context.Response.Body = buffer;
+        await next();
+        buffer.Position = 0;
+        using var reader = new StreamReader(buffer, Encoding.UTF8, leaveOpen: true);
+        var json = (await reader.ReadToEndAsync())
+            .Replace("\"openapi\":\"3.0.4\"", "\"openapi\":\"3.0.3\"")
+            .Replace("\"openapi\": \"3.0.4\"", "\"openapi\": \"3.0.3\"");
+        context.Response.Body = original;
+        context.Response.ContentLength = Encoding.UTF8.GetByteCount(json);
+        await context.Response.WriteAsync(json);
+        return;
+    }
+
+    await next();
+});
+
 app.UseSwagger();
 app.UseSwaggerUI();
 

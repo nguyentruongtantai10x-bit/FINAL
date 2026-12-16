@@ -48,8 +48,7 @@ public class AuthService
     {
         var username = request.Username.Trim();
         var player = await _db.Players.FirstOrDefaultAsync(p => p.Username.ToLower() == username.ToLower());
-        if (player == null ||
-            _hasher.VerifyHashedPassword(player, player.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
+        if (player == null || !Verify(player, request.Password))
             throw new AppException(401, "Tên đăng nhập hoặc mật khẩu không đúng.");
 
         if (player.IsLocked) throw new AppException(403, "Tài khoản đã bị khóa.");
@@ -75,17 +74,29 @@ public class AuthService
         var player = await _db.Players.FirstOrDefaultAsync(p => p.PlayerId == playerId);
         if (player == null) throw new AppException(401, "Tài khoản không tồn tại.");
 
-        if (_hasher.VerifyHashedPassword(player, player.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        if (!Verify(player, request.CurrentPassword))
             throw new AppException(400, "Mật khẩu hiện tại không đúng.");
 
-        if (request.NewPassword == request.CurrentPassword ||
-            _hasher.VerifyHashedPassword(player, player.PasswordHash, request.NewPassword) != PasswordVerificationResult.Failed)
+        if (request.NewPassword == request.CurrentPassword || Verify(player, request.NewPassword))
             throw new AppException(400, "Mật khẩu mới phải khác mật khẩu cũ.");
 
         player.PasswordHash = _hasher.HashPassword(player, request.NewPassword);
         player.TokenVersion++;
         await _db.SaveChangesAsync();
         return new OkResponse("Đổi mật khẩu thành công. Vui lòng đăng nhập lại.");
+    }
+
+    private bool Verify(Player player, string password)
+    {
+        try
+        {
+            return _hasher.VerifyHashedPassword(player, player.PasswordHash, password)
+                   != PasswordVerificationResult.Failed;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     public async Task<OkResponse> LogoutAsync(int playerId)

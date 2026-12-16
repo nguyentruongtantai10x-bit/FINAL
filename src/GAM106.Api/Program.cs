@@ -30,15 +30,13 @@ builder.Services.AddScoped<AdminService>();
 builder.Services.AddControllers()
     .ConfigureApiBehaviorOptions(options =>
     {
-        options.InvalidModelStateResponseFactory = context =>
-        {
-            var message = context.ModelState.Values
-                .SelectMany(v => v.Errors)
-                .Select(e => e.ErrorMessage)
-                .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m))
-                ?? "Dữ liệu đầu vào không hợp lệ.";
-            return new BadRequestObjectResult(new { message });
-        };
+        // Luôn trả {"message"} tiếng Việt, kể cả lỗi binding do framework tạo ra.
+        options.SuppressMapClientErrors = true;
+        options.InvalidModelStateResponseFactory = _ =>
+            new BadRequestObjectResult(new
+            {
+                message = "Dữ liệu đầu vào không hợp lệ. Vui lòng kiểm tra lại."
+            });
     });
 
 builder.Services.AddEndpointsApiExplorer();
@@ -138,8 +136,10 @@ app.UseMiddleware<ApiExceptionMiddleware>();
 app.UseStatusCodePages(async context =>
 {
     var status = context.HttpContext.Response.StatusCode;
+    if (status == 415) context.HttpContext.Response.StatusCode = 400;
     var message = status switch
     {
+        415 => "Dữ liệu đầu vào không hợp lệ. Vui lòng kiểm tra lại.",
         401 => "Vui lòng đăng nhập để sử dụng chức năng này.",
         403 => "Bạn không có quyền sử dụng chức năng này.",
         404 => "Không tìm thấy tài nguyên yêu cầu.",

@@ -13,6 +13,7 @@ public static class DbSeeder
     {
         if (await db.Players.AnyAsync()) return;
 
+        await using var transaction = await db.Database.BeginTransactionAsync();
         var hash = hasher.HashPassword(new Player(), DefaultPassword);
 
         var admin = new Player
@@ -83,6 +84,7 @@ public static class DbSeeder
         foreach (var player in players) player.Gold = 1000;
 
         await db.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     private static Player NewPlayer(string username, string displayName, string hash) => new()

@@ -39,7 +39,7 @@ public class PlayerService
 
     public async Task<BuyResponse> BuyAsync(int playerId, BuyRequest request)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync();
+        await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
         var player = await _db.Players.FirstOrDefaultAsync(p => p.PlayerId == playerId);
         if (player == null) throw new AppException(401, "Tài khoản không tồn tại.");
@@ -98,7 +98,7 @@ public class PlayerService
 
     public async Task<OkResponse> SellAsync(int playerId, SellRequest request)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync();
+        await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
         var player = await _db.Players.FirstOrDefaultAsync(p => p.PlayerId == playerId);
         if (player == null) throw new AppException(401, "Tài khoản không tồn tại.");

@@ -41,19 +41,26 @@ public class PlayerService
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
-        var player = await _db.Players.FirstOrDefaultAsync(p => p.PlayerId == playerId);
-        if (player == null) throw new AppException(401, "Tài khoản không tồn tại.");
+        if (!await _db.Players.AnyAsync(p => p.PlayerId == playerId))
+            throw new AppException(404, "Người chơi không tồn tại.");
 
-        var item = await _db.Items.FirstOrDefaultAsync(i => i.ItemId == request.ItemId);
+        var item = await _db.Items.AsNoTracking()
+            .FirstOrDefaultAsync(i => i.ItemId == request.ItemId);
         if (item == null) throw new AppException(404, "Vật phẩm không tồn tại.");
         if (!item.IsActive) throw new AppException(400, "Vật phẩm hiện không được bán.");
-        if (item.Stock < request.Quantity) throw new AppException(409, "Số lượng tồn kho không đủ.");
 
         var cost = item.Price * request.Quantity;
-        if (player.Gold < cost) throw new AppException(409, "Gold không đủ để mua vật phẩm.");
 
-        player.Gold -= cost;
-        item.Stock -= request.Quantity;
+        // UPDATE có điều kiện: không bao giờ trừ Stock/Gold thành số âm.
+        var stockRows = await _db.Database.ExecuteSqlAsync(
+            $@"UPDATE Item SET Stock = Stock - {request.Quantity}
+               WHERE ItemId = {request.ItemId} AND Stock >= {request.Quantity} AND IsActive = 1");
+        if (stockRows == 0) throw new AppException(400, "Không đủ hàng.");
+
+        var goldRows = await _db.Database.ExecuteSqlAsync(
+            $@"UPDATE Player SET Gold = Gold - {cost}
+               WHERE PlayerId = {playerId} AND Gold >= {cost}");
+        if (goldRows == 0) throw new AppException(400, "Không đủ Gold.");
 
         var inventory = await _db.Inventories
             .FirstOrDefaultAsync(i => i.PlayerId == playerId && i.ItemId == request.ItemId);
@@ -84,7 +91,12 @@ public class PlayerService
 
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
-        return new BuyResponse(player.Gold, inventory.Quantity);
+
+        var goldRemaining = await _db.Players.AsNoTracking()
+            .Where(p => p.PlayerId == playerId)
+            .Select(p => p.Gold)
+            .SingleAsync();
+        return new BuyResponse(goldRemaining, inventory.Quantity);
     }
 
     public async Task<List<InventoryResponse>> GetInventoryAsync(int playerId)
@@ -100,24 +112,33 @@ public class PlayerService
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
-        var player = await _db.Players.FirstOrDefaultAsync(p => p.PlayerId == playerId);
-        if (player == null) throw new AppException(401, "Tài khoản không tồn tại.");
+        if (!await _db.Players.AnyAsync(p => p.PlayerId == playerId))
+            throw new AppException(404, "Người chơi không tồn tại.");
 
-        var inventory = await _db.Inventories
-            .Include(i => i.Item)
-            .FirstOrDefaultAsync(i => i.PlayerId == playerId && i.ItemId == request.ItemId);
-        if (inventory == null) throw new AppException(409, "Bạn không có vật phẩm này trong kho.");
-        if (request.Quantity > inventory.Quantity)
-            throw new AppException(409, "Số lượng bán vượt quá số lượng đang có.");
+        var item = await _db.Items.AsNoTracking()
+            .FirstOrDefaultAsync(i => i.ItemId == request.ItemId);
+        if (item == null) throw new AppException(404, "Vật phẩm không tồn tại.");
 
-        // Làm tròn xuống theo từng cái, sau đó nhân số lượng.
-        var refund = (inventory.Item.Price / 2) * request.Quantity;
-        player.Gold += refund;
-        inventory.Item.Stock += request.Quantity;
-        inventory.Quantity -= request.Quantity;
-        if (inventory.Quantity == 0) _db.Inventories.Remove(inventory);
+        // UPDATE có điều kiện: chỉ bán khi kho thực sự đủ số lượng.
+        var rows = await _db.Database.ExecuteSqlAsync(
+            $@"UPDATE Inventory SET Quantity = Quantity - {request.Quantity}
+               WHERE PlayerId = {playerId} AND ItemId = {request.ItemId} AND Quantity >= {request.Quantity}");
+        if (rows == 0) throw new AppException(400, "Số lượng bán vượt quá số lượng đang có.");
 
-        await _db.SaveChangesAsync();
+        var refund = (item.Price / 2) * request.Quantity;
+        await _db.Database.ExecuteSqlAsync(
+            $"UPDATE Player SET Gold = Gold + {refund} WHERE PlayerId = {playerId}");
+        await _db.Database.ExecuteSqlAsync(
+            $"UPDATE Item SET Stock = Stock + {request.Quantity} WHERE ItemId = {request.ItemId}");
+
+        var remaining = await _db.Inventories.AsNoTracking()
+            .Where(i => i.PlayerId == playerId && i.ItemId == request.ItemId)
+            .Select(i => i.Quantity)
+            .SingleOrDefaultAsync();
+        if (remaining == 0)
+            await _db.Database.ExecuteSqlAsync(
+                $"DELETE FROM Inventory WHERE PlayerId = {playerId} AND ItemId = {request.ItemId}");
+
         await transaction.CommitAsync();
         return new OkResponse("Bán lại vật phẩm thành công.");
     }

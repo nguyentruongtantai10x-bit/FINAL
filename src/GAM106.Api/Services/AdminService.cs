@@ -95,10 +95,9 @@ public class AdminService
 
     public async Task<OkResponse> SetLockAsync(int playerId, LockRequest request)
     {
-        var player = await _db.Players.FirstOrDefaultAsync(p => p.PlayerId == playerId);
+        var player = await _db.Players
+            .FirstOrDefaultAsync(p => p.PlayerId == playerId && p.Role == AppRoles.Player);
         if (player == null) throw new AppException(404, "Người chơi không tồn tại.");
-        if (player.Role == AppRoles.Admin)
-            throw new AppException(400, "Không thể khóa tài khoản Admin.");
 
         player.IsLocked = request.IsLocked;
         await _db.SaveChangesAsync();

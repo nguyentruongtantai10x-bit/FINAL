@@ -28,14 +28,8 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var result = await _service.LoginAsync(request);
-        Response.Cookies.Append(AuthCookie.Name, result.Token, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = false,
-            SameSite = SameSiteMode.Lax,
-            Expires = DateTimeOffset.UtcNow.AddMinutes(AuthCookie.Minutes),
-            Path = "/"
-        });
+        Response.Cookies.Append(AuthCookie.Name, result.Token,
+            BuildCookieOptions(DateTimeOffset.UtcNow.AddMinutes(AuthCookie.Minutes)));
 
         return Ok(new
         {
@@ -56,7 +50,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
     {
         var result = await _service.ChangePasswordAsync(UserContext.GetPlayerId(User), request);
-        Response.Cookies.Delete(AuthCookie.Name);
+        Response.Cookies.Append(AuthCookie.Name, "", BuildCookieOptions(DateTimeOffset.UnixEpoch));
         return Ok(result);
     }
 
@@ -65,7 +59,16 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Logout()
     {
         var result = await _service.LogoutAsync(UserContext.GetPlayerId(User));
-        Response.Cookies.Delete(AuthCookie.Name);
+        Response.Cookies.Append(AuthCookie.Name, "", BuildCookieOptions(DateTimeOffset.UnixEpoch));
         return Ok(result);
     }
+
+    private CookieOptions BuildCookieOptions(DateTimeOffset expires) => new()
+    {
+        HttpOnly = true,
+        Secure = Request.IsHttps,
+        SameSite = SameSiteMode.Lax,
+        Expires = expires,
+        Path = "/"
+    };
 }
